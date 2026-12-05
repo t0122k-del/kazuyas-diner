@@ -191,17 +191,21 @@
             ${store.desc ? `<p>${escape(store.desc)}</p>` : ''}
           </div>
         </div>
-        <section class="menu-book" aria-labelledby="menu-title">
-          <header class="menu-masthead">
-            <h2 id="menu-title"${store.genre === 'bistro' ? ' lang="en"' : ''}>${genre.menuTitle}</h2>
-          </header>
-          <div class="menu-body">
-            ${menu.length ? `<ul class="menu-layout">${menu.map((recipe) => `<li>${recipeTile(recipe, store.id)}</li>`).join('')}</ul>` :
-              emptyNote('このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
-            <div class="menu-actions actions">${link('store-form/' + store.id, '店舗を編集', 'quiet')}
-            ${link('recipe-form/new/' + store.id, '料理を登録', 'primary')}</div>
-          </div>
-        </section>
+        <div class="menu-stage">
+          <section class="menu-book" aria-labelledby="menu-title">
+            <div class="menu-sheet">
+              <header class="menu-masthead">
+                <h2 id="menu-title"${store.genre === 'bistro' ? ' lang="en"' : ''}>${genre.menuTitle}</h2>
+              </header>
+              <div class="menu-body">
+                ${menu.length ? `<ul class="menu-layout${menu.length > 1 ? ' menu-spread' : ''}">${menu.map((recipe) => `<li>${recipeTile(recipe, store.id)}</li>`).join('')}</ul>` :
+                  emptyNote('このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
+              </div>
+            </div>
+          </section>
+          <div class="menu-actions actions">${link('store-form/' + store.id, '店舗を編集', 'quiet')}
+          ${link('recipe-form/new/' + store.id, '料理を登録', 'primary')}</div>
+        </div>
       </section>`;
   }
 
