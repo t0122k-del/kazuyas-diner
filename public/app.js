@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { genres, fields } = dinerModel;
+  const { genres, fields, maxPhotoLength, recipePhotoSource } = dinerModel;
   const root = document.getElementById('app');
   const notice = document.getElementById('notice');
   const dialog = document.getElementById('dialog');
@@ -16,6 +16,7 @@
   let toastTimer;
   let shoppingItems = [];
   let focusBeforeDialog;
+  let recipePhotoEdit;
 
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -61,8 +62,10 @@
       storage = { data: next, persisted: serialized };
       updateNotice();
       return true;
-    } catch {
-      message('データを保存できませんでした。ブラウザの空き容量や設定をご確認ください。');
+    } catch (error) {
+      message(error.name === 'QuotaExceededError'
+        ? 'ブラウザの保存容量に達しました。写真を減らしてから保存してください。'
+        : 'データを保存できませんでした。ブラウザの空き容量や設定をご確認ください。');
       return false;
     }
   }
@@ -110,6 +113,11 @@
 
   function draw() {
     root.innerHTML = pages[route.view]();
+    const recipeForm = root.querySelector('[data-form="recipe"]');
+    const editedRecipe = recipeForm ? findRecipe(route.id) : null;
+    recipePhotoEdit = recipeForm
+      ? { form: recipeForm, recipe: editedRecipe, photo: editedRecipe?.photo, pending: false }
+      : null;
     for (const item of document.querySelectorAll('[data-nav]')) {
       if (item.dataset.nav === currentTab()) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -123,10 +131,10 @@
     }
   }
 
-  function pageTitle(title, actions = '', subtitle = '') {
-    return `<div class="page-heading"><div><h1>${escape(title)}</h1>
+  function pageTitle(title, actions = '', subtitle = '', photo = '') {
+    return `<div class="page-heading"><div class="page-heading-main">${photo}<div><h1>${escape(title)}</h1>
       ${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}
-      </div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
+      </div></div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
   }
 
   function emptyNote(text, action = '') {
@@ -138,22 +146,13 @@
   }
 
   function townPage() {
-    return `<section class="hero">
-      <div class="hero-copy">
-        <p class="eyebrow">わたしの食の街</p>
-        <h1>今日は、<br>どのお店へ？</h1>
-        <p>外観を見てお店を選ぶ。気になる料理を今日のオーダーへ。</p>
-      </div>
-      <img class="hero-image" src="assets/street.webp" alt="夕暮れに並ぶ町中華とビストロ" width="1200" height="800" fetchpriority="high">
-    </section>
+    return `${pageTitle('わたしの食の街', link('store-form/new', 'お店を作る'))}
     <section aria-labelledby="shops-title">
-      <div class="section-bar">
-        <h2 id="shops-title">わたしのお店</h2>${link('store-form/new', 'お店を作る')}
-      </div>
-      ${stores().length ? `<div class="shop-grid">${stores().map((store) => {
+      <h2 id="shops-title" class="sr-only">店舗一覧</h2>
+      ${stores().length ? `<div class="shop-grid">${stores().map((store, index) => {
         const genre = genres[store.genre];
-        return `<a class="shop-card shop-${store.genre}" href="#store/${store.id}">
-          <img src="${genre.image}" alt="" width="640" height="500" loading="lazy">
+        return `<a class="shop-card" href="#store/${store.id}">
+          <img src="${genre.image}" alt="" width="640" height="500"${index === 0 ? ' fetchpriority="high"' : ' loading="lazy"'}>
           <div class="shop-copy">
             <p class="shop-genre">${genre.label}</p>
             <h3>${escape(store.name)}</h3>
@@ -164,9 +163,14 @@
     </section>`;
   }
 
+  function dishPhoto(source, empty = false) {
+    if (source) return `<img class="dish-photo" src="${escape(source)}" alt="" width="480" height="360" loading="lazy" decoding="async">`;
+    return empty ? '<span class="dish-photo photo-empty" aria-hidden="true">写真未設定</span>' : '';
+  }
+
   function recipeTile(recipe, context = '') {
     return `<a class="recipe-tile" href="#recipe/${recipe.id}${context ? '/' + context : ''}">
-      <span class="recipe-mark" aria-hidden="true">${escape(recipe.emoji || (recipe.category === 'sauce' ? '🥣' : '🍽️'))}</span>
+      ${dishPhoto(recipePhotoSource(recipe), true)}
       <span class="recipe-tile-copy"><strong>${escape(recipe.name)}</strong>
         <span>${escape(recipe.category === 'sauce' ? 'ソース' : '料理')}${recipe.minutes ? ' ・ ' + escape(recipe.minutes) : ''}</span>
       </span>
@@ -187,15 +191,17 @@
             ${store.desc ? `<p>${escape(store.desc)}</p>` : ''}
           </div>
         </div>
-        <div class="menu-book">
-          <div class="section-bar">
-            <h2>${store.genre === 'chinese' || store.genre === 'washoku' ? 'お品書き' : 'メニュー'}</h2>
-            <div class="actions">${link('store-form/' + store.id, '店舗を編集', 'quiet')}
+        <section class="menu-book" aria-labelledby="menu-title">
+          <header class="menu-masthead">
+            <h2 id="menu-title"${store.genre === 'bistro' ? ' lang="en"' : ''}>${genre.menuTitle}</h2>
+          </header>
+          <div class="menu-body">
+            ${menu.length ? `<ul class="menu-layout">${menu.map((recipe) => `<li>${recipeTile(recipe, store.id)}</li>`).join('')}</ul>` :
+              emptyNote('このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
+            <div class="menu-actions actions">${link('store-form/' + store.id, '店舗を編集', 'quiet')}
             ${link('recipe-form/new/' + store.id, '料理を登録', 'primary')}</div>
           </div>
-          ${menu.length ? `<div class="recipe-grid">${menu.map((recipe) => recipeTile(recipe, store.id)).join('')}</div>` :
-            emptyNote('このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
-        </div>
+        </section>
       </section>`;
   }
 
@@ -251,7 +257,7 @@
 
     return returning + pageTitle(entry ? 'オーダーを編集' : recipe.name,
       entry ? '' : link('recipe-form/' + recipe.id + (store ? '/' + store.id : ''), 'レシピを編集'),
-      entry ? recipe.name : recipe.minutes) +
+      entry ? recipe.name : recipe.minutes, dishPhoto(recipePhotoSource(recipe))) +
       `<div class="detail-grid">
         <div class="stack">
           <section class="panel">
@@ -305,6 +311,7 @@
       (context ? 'store/' + context.id : 'recipes');
     const formStores = recipe?.stores ?? (context ? [context.id] : []);
     const items = recipe?.ingredients?.length ? recipe.ingredients : [blankIngredient()];
+    const photoSource = recipe ? recipePhotoSource(recipe) : null;
     return back(target, '戻る') + pageTitle(recipe ? 'レシピを編集' : '新しいレシピ') +
       `<form data-form="recipe" class="edit-grid">
         <div class="stack">
@@ -318,7 +325,14 @@
               </select></label>
               <label>調理時間<input name="minutes" maxlength="${fields.title}" value="${escape(recipe?.minutes)}" placeholder="例：20分ほど"></label>
             </div>
-            <label>表示アイコン<input name="emoji" maxlength="32" value="${escape(recipe?.emoji)}" placeholder="例：🍳"></label>
+            <div class="photo-editor">
+              <div id="recipe-photo-preview">${dishPhoto(photoSource, true)}</div>
+              <div class="photo-editor-controls">
+                <label>料理の写真<input id="recipe-photo" type="file" accept="image/*"></label>
+                <button class="mini" type="button" data-action="remove-photo"${photoSource ? '' : ' hidden'}>写真を外す</button>
+                <p class="muted photo-status" role="status" id="recipe-photo-status"></p>
+              </div>
+            </div>
             <label>作り方<textarea name="steps" maxlength="${fields.long}" rows="5" placeholder="手順を自由に入力">${escape(recipe?.steps)}</textarea></label>
             <label>自分用メモ<textarea name="notes" maxlength="${fields.long}" rows="3">${escape(recipe?.notes)}</textarea></label>
           </section>
@@ -362,7 +376,7 @@
           <label>お店の紹介<textarea name="desc" rows="3" maxlength="${fields.short}" placeholder="例：手作り餃子と炒飯の店">${escape(store?.desc)}</textarea></label>
         </div>
         <figure class="facade-preview"><img id="store-preview" src="${genre.image}" alt="" width="640" height="500">
-          <figcaption>ジャンルに合わせた外観</figcaption></figure>
+          <figcaption>ジャンルに合わせた外観・メニュー</figcaption></figure>
         <div class="form-actions actions">
           <button class="button primary" type="submit">店舗を保存</button>
           ${link(target, 'キャンセル', 'quiet')}
@@ -382,9 +396,11 @@
             const recipe = findRecipe(entry.recipeId);
             const sauce = findRecipe(entry.sauceId);
             return `<li>
-              <div class="order-food"><strong>${escape(recipe.name)}</strong>
-                ${sauce ? `<p>＋ ${escape(sauce.name)}</p>` : ''}
-                ${entry.excluded.length ? `<p class="muted">今回省く材料 ${entry.excluded.length}件</p>` : ''}
+              <div class="order-food">${dishPhoto(recipePhotoSource(recipe))}
+                <div><strong>${escape(recipe.name)}</strong>
+                  ${sauce ? `<p>＋ ${escape(sauce.name)}</p>` : ''}
+                  ${entry.excluded.length ? `<p class="muted">今回省く材料 ${entry.excluded.length}件</p>` : ''}
+                </div>
               </div>
               <div class="actions">${link('order-item/' + entry.id, '編集', 'quiet')}
                 <button type="button" class="mini danger" data-action="remove-order" data-id="${entry.id}"
@@ -572,7 +588,75 @@
     document.getElementById('shopping-count').textContent = shoppingCount();
   }
 
+  async function preparePhoto(file) {
+    if (file.size > 30 * 1024 * 1024) throw new Error('30 MB以下の写真を選んでください。');
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      try {
+        await image.decode();
+      } catch {
+        throw new Error('写真を読み込めませんでした。JPEG・PNG・WebPでお試しください。');
+      }
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('このブラウザで写真を変換できませんでした。');
+      for (const [limit, quality] of [[720, 0.83], [560, 0.72], [400, 0.62], [320, 0.52]]) {
+        const ratio = Math.min(1, limit / Math.max(image.naturalWidth, image.naturalHeight));
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const photo = canvas.toDataURL('image/jpeg', quality);
+        if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= maxPhotoLength) return photo;
+      }
+      throw new Error('この写真を保存できる大きさに変換できませんでした。');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function updatePhotoEditor(edit, status) {
+    const source = edit.photo === undefined && edit.recipe ? recipePhotoSource(edit.recipe) : edit.photo;
+    edit.form.querySelector('#recipe-photo-preview').innerHTML = dishPhoto(source, true);
+    const remove = edit.form.querySelector('[data-action="remove-photo"]');
+    remove.hidden = !source;
+    remove.disabled = edit.pending;
+    edit.form.querySelector('#recipe-photo').disabled = edit.pending;
+    edit.form.querySelector('[type="submit"]').disabled = edit.pending;
+    edit.form.querySelector('#recipe-photo-status').textContent = status;
+  }
+
+  async function selectRecipePhoto(input) {
+    const file = input.files[0];
+    input.value = '';
+    const edit = recipePhotoEdit;
+    if (!file || !edit || edit.pending) return;
+    edit.pending = true;
+    updatePhotoEditor(edit, '写真を読み込んでいます。');
+    let status;
+    try {
+      edit.photo = await preparePhoto(file);
+      status = 'レシピを保存すると写真が反映されます。';
+    } catch (error) {
+      status = error.message;
+    } finally {
+      edit.pending = false;
+      if (recipePhotoEdit === edit) updatePhotoEditor(edit, status);
+    }
+  }
+
+  function removeRecipePhoto() {
+    if (!recipePhotoEdit || recipePhotoEdit.pending) return;
+    recipePhotoEdit.photo = null;
+    updatePhotoEditor(recipePhotoEdit, 'レシピを保存すると写真が外れます。');
+    recipePhotoEdit.form.querySelector('#recipe-photo').focus();
+  }
+
   function saveRecipe(form) {
+    if (recipePhotoEdit?.pending) return;
     const values = new FormData(form);
     const name = String(values.get('name')).trim();
     const nameInput = form.elements.namedItem('name');
@@ -598,7 +682,8 @@
     const previous = findRecipe(route.id);
     const recipe = {
       id: previous?.id ?? dinerModel.newId(), name, category: String(values.get('category')),
-      emoji: String(values.get('emoji')).trim(), minutes: String(values.get('minutes')).trim(),
+      emoji: previous?.emoji ?? '', minutes: String(values.get('minutes')).trim(),
+      photo: recipePhotoEdit?.photo,
       steps: String(values.get('steps')).trim(), notes: String(values.get('notes')).trim(),
       stores: values.getAll('store'), ingredients,
     };
@@ -669,6 +754,7 @@
       }
     }),
     'copy-shopping': copyShopping,
+    'remove-photo': removeRecipePhoto,
     'add-ingredient': () => {
       const editor = document.getElementById('ingredient-editor');
       editor.insertAdjacentHTML('beforeend', ingredientEditor(blankIngredient()));
@@ -721,6 +807,7 @@
     const input = event.target;
     if (input.id === 'sauce-choice') selectSauce(input.value);
     else if (input.id === 'backup-input') importBackup(input);
+    else if (input.id === 'recipe-photo') selectRecipePhoto(input);
     else if (input.id === 'store-genre') document.getElementById('store-preview').src = genres[input.value].image;
     else if (input.id === 'recipe-filter') {
       recipeFilter = input.value;

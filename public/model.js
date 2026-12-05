@@ -4,11 +4,27 @@ const dinerModel = (() => {
   const key = 'kazuyas-diner-web-v1';
   const legacyKey = 'kazuya-diner-m2-v02';
   const genres = {
-    chinese: { label: '町中華', image: 'assets/chinese.webp' },
-    bistro: { label: '洋食ビストロ', image: 'assets/bistro.webp' },
-    cafe: { label: 'カフェ', image: 'assets/cafe.webp' },
-    washoku: { label: '和食', image: 'assets/washoku.webp' },
+    chinese: { label: '町中華', image: 'assets/chinese.webp', menuTitle: 'お品書き' },
+    bistro: { label: '洋食ビストロ', image: 'assets/bistro.webp', menuTitle: 'Menu' },
+    cafe: { label: 'カフェ', image: 'assets/cafe.webp', menuTitle: 'カフェメニュー' },
+    washoku: { label: '和食料理屋', image: 'assets/washoku.webp', menuTitle: 'お品書き' },
+    izakaya: { label: '大衆居酒屋', image: 'assets/izakaya.webp', menuTitle: '酒場のお品書き' },
+    teppan: { label: '鉄板焼き', image: 'assets/teppan.webp', menuTitle: '鉄板焼きメニュー' },
+    ethnic: { label: 'エスニック料理屋', image: 'assets/ethnic.webp', menuTitle: 'スパイス食堂のメニュー' },
+    yoshoku: { label: '大衆洋食堂', image: 'assets/yoshoku.webp', menuTitle: '洋食メニュー' },
   };
+  const photoFilenames = {
+    r1: 'hamburg', r2: 'demiglace', r3: 'vinaigrette', r4: 'green-salad',
+    r5: 'onion-soup', r6: 'gyoza', r7: 'fried-rice',
+  };
+  const samplePhotos = new Map([
+    ...sampleData.recipes.filter(({ id }) => Object.hasOwn(photoFilenames, id))
+      .map((recipe) => [recipe.id, { ...recipe, filename: photoFilenames[recipe.id] }]),
+    ...sampleRestaurantAdditions.map(({ recipe, photo }) => [recipe.id, { ...recipe, filename: photo }]),
+  ]);
+  const sampleMenuVersion = 2;
+  const maxPhotoLength = 96 * 1024;
+  const photoPattern = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/;
   const fields = { title: 100, quantity: 100, short: 200, long: 12000 };
   const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
   const units = 'kg|g|mg|mL|ml|L|l|cc|個|枚|本|袋|玉|杯|片|缶|束|合|人分|大さじ|小さじ';
@@ -46,9 +62,30 @@ const dinerModel = (() => {
     return records;
   }
 
+  function normalizePhoto(photo) {
+    if (photo === undefined || photo === null) return photo;
+    if (typeof photo !== 'string' || photo.length > maxPhotoLength || !photoPattern.test(photo)) invalid();
+    return photo;
+  }
+
+  function recipePhotoSource(recipe) {
+    if (recipe.photo !== undefined) return recipe.photo;
+    const sample = samplePhotos.get(recipe.id);
+    return sample && sample.name === recipe.name && sample.category === recipe.category
+      ? 'assets/dishes/' + sample.filename + '.webp' : null;
+  }
+
+  function addSampleEntries(source, records, field) {
+    if (source.sampleMenuVersion === sampleMenuVersion) return records;
+    const existingIds = new Set(records.map((record) => record?.id));
+    const newRecords = sampleRestaurantAdditions.map((entry) => entry[field])
+      .filter((record) => !existingIds.has(record.id));
+    return [...records, ...newRecords];
+  }
+
   function normalize(source) {
     if (!source || (source.version !== undefined && source.version !== 1)) invalid();
-    const stores = unique(array(source.stores).map((store) => {
+    const stores = unique(addSampleEntries(source, array(source.stores), 'store').map((store) => {
       if (!store || !Object.hasOwn(genres, store.genre)) invalid();
       return {
         id: id(store.id), name: string(store.name, fields.title, true), genre: store.genre,
@@ -56,11 +93,12 @@ const dinerModel = (() => {
       };
     }));
     const storeIds = new Set(stores.map((store) => store.id));
-    const recipes = unique(array(source.recipes).map((recipe) => {
+    const recipes = unique(addSampleEntries(source, array(source.recipes), 'recipe').map((recipe) => {
       if (!recipe || !['main', 'sauce'].includes(recipe.category)) invalid();
       return {
         id: id(recipe.id), name: string(recipe.name, fields.title, true), category: recipe.category,
         emoji: string(recipe.emoji, 32), minutes: string(recipe.minutes, fields.title),
+        photo: normalizePhoto(recipe.photo),
         steps: string(recipe.steps, fields.long), notes: string(recipe.notes, fields.long),
         stores: [...new Set(array(recipe.stores).map(id))].filter((storeId) => storeIds.has(storeId)),
         ingredients: unique(array(recipe.ingredients).map((item) => {
@@ -81,7 +119,7 @@ const dinerModel = (() => {
     })).filter((entry) => recipeMap.has(entry.recipeId));
     const checked = source.checked ?? {};
     if (typeof checked !== 'object' || !checked || Array.isArray(checked)) invalid();
-    const state = { version: 1, stores, recipes, order, checked };
+    const state = { version: 1, sampleMenuVersion, stores, recipes, order, checked };
     return reconcile(state);
   }
 
@@ -174,5 +212,6 @@ const dinerModel = (() => {
     }
   }
 
-  return { key, genres, fields, storageError, newId, normalize, initial, openStorage, reconcile, shopping };
+  return { key, genres, fields, maxPhotoLength, recipePhotoSource, storageError,
+    newId, normalize, initial, openStorage, reconcile, shopping };
 })();

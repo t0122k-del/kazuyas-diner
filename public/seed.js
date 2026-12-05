@@ -232,3 +232,241 @@ const sampleData = {
     }
   ]
 };
+
+const sampleRestaurantAdditions = [
+  {
+    "store": {
+      "id": "sample-washoku",
+      "name": "小料理 こまち",
+      "genre": "washoku",
+      "desc": "焼き魚や出汁のきいた一品を、落ち着いた和の食卓で。"
+    },
+    "recipe": {
+      "id": "sample-washoku-dish",
+      "name": "鮭の塩焼き",
+      "category": "main",
+      "minutes": "15分",
+      "ingredients": [
+        {
+          "id": "sample-washoku-1",
+          "name": "生鮭",
+          "qty": "2切れ"
+        },
+        {
+          "id": "sample-washoku-2",
+          "name": "塩",
+          "qty": "少々"
+        },
+        {
+          "id": "sample-washoku-3",
+          "name": "大根",
+          "qty": "5cm"
+        },
+        {
+          "id": "sample-washoku-4",
+          "name": "レモン",
+          "qty": "1/4個"
+        }
+      ],
+      "steps": "鮭に塩を振り、出た水分を拭く。\nグリルで両面をこんがり焼き、中まで火を通す。\n大根おろしとくし切りのレモンを添える。",
+      "notes": "",
+      "stores": [
+        "sample-washoku"
+      ]
+    },
+    "photo": "grilled-salmon"
+  },
+  {
+    "store": {
+      "id": "sample-izakaya",
+      "name": "酒場 ひぐれ",
+      "genre": "izakaya",
+      "desc": "赤提灯の下で、焼きたての串と気取らないつまみ。"
+    },
+    "recipe": {
+      "id": "sample-izakaya-dish",
+      "name": "ねぎま串",
+      "category": "main",
+      "minutes": "25分",
+      "ingredients": [
+        {
+          "id": "sample-izakaya-1",
+          "name": "鶏もも肉",
+          "qty": "250g"
+        },
+        {
+          "id": "sample-izakaya-2",
+          "name": "長ねぎ",
+          "qty": "1本"
+        },
+        {
+          "id": "sample-izakaya-3",
+          "name": "塩",
+          "qty": "ひとつまみ"
+        },
+        {
+          "id": "sample-izakaya-4",
+          "name": "油",
+          "qty": "1周"
+        }
+      ],
+      "steps": "鶏肉と長ねぎを一口大に切り、交互に串に刺す。\n薄く油を引いたフライパンで両面を焼き、鶏肉の中心まで火を通す。\n焼き上がりに塩を振る。",
+      "notes": "",
+      "stores": [
+        "sample-izakaya"
+      ]
+    },
+    "photo": "yakitori"
+  },
+  {
+    "store": {
+      "id": "sample-teppan",
+      "name": "鉄板焼き 燈",
+      "genre": "teppan",
+      "desc": "カウンター越しに鉄板を眺める、香ばしい肉と野菜の店。"
+    },
+    "recipe": {
+      "id": "sample-teppan-dish",
+      "name": "牛ステーキの鉄板焼き",
+      "category": "main",
+      "minutes": "20分",
+      "ingredients": [
+        {
+          "id": "sample-teppan-1",
+          "name": "牛ステーキ肉",
+          "qty": "250g"
+        },
+        {
+          "id": "sample-teppan-2",
+          "name": "にんにく",
+          "qty": "1片"
+        },
+        {
+          "id": "sample-teppan-3",
+          "name": "パプリカ",
+          "qty": "1/2個"
+        },
+        {
+          "id": "sample-teppan-4",
+          "name": "塩",
+          "qty": "少々"
+        },
+        {
+          "id": "sample-teppan-5",
+          "name": "油",
+          "qty": "1周"
+        }
+      ],
+      "steps": "肉の表面の水分を拭いて塩を振る。\n鉄板または厚手のフライパンで、にんにくとパプリカを焼く。\n牛肉を両面から焼き、休ませてから切り分ける。",
+      "notes": "",
+      "stores": [
+        "sample-teppan"
+      ]
+    },
+    "photo": "teppan-steak"
+  },
+  {
+    "store": {
+      "id": "sample-ethnic",
+      "name": "ソイ・キッチン",
+      "genre": "ethnic",
+      "desc": "ハーブとスパイスが香る、街角のエスニック食堂。"
+    },
+    "recipe": {
+      "id": "sample-ethnic-dish",
+      "name": "ガパオライス",
+      "category": "main",
+      "minutes": "20分",
+      "ingredients": [
+        {
+          "id": "sample-ethnic-1",
+          "name": "鶏ひき肉",
+          "qty": "200g"
+        },
+        {
+          "id": "sample-ethnic-2",
+          "name": "バジル",
+          "qty": "ひとつかみ"
+        },
+        {
+          "id": "sample-ethnic-3",
+          "name": "にんにく",
+          "qty": "1片"
+        },
+        {
+          "id": "sample-ethnic-4",
+          "name": "ナンプラー",
+          "qty": "大さじ1"
+        },
+        {
+          "id": "sample-ethnic-5",
+          "name": "卵",
+          "qty": "1個"
+        },
+        {
+          "id": "sample-ethnic-6",
+          "name": "ご飯",
+          "qty": "1杯"
+        }
+      ],
+      "steps": "にんにくと鶏ひき肉を炒め、肉に火が通ったらナンプラーとバジルを加える。\n目玉焼きを焼く。\nご飯に炒めた肉と目玉焼きを盛り付ける。",
+      "notes": "",
+      "stores": [
+        "sample-ethnic"
+      ]
+    },
+    "photo": "gapao"
+  },
+  {
+    "store": {
+      "id": "sample-yoshoku",
+      "name": "洋食堂 キッチン日和",
+      "genre": "yoshoku",
+      "desc": "オムライスと定番の洋食を楽しむ、昔ながらの食堂。"
+    },
+    "recipe": {
+      "id": "sample-yoshoku-dish",
+      "name": "昔ながらのオムライス",
+      "category": "main",
+      "minutes": "20分",
+      "ingredients": [
+        {
+          "id": "sample-yoshoku-1",
+          "name": "ご飯",
+          "qty": "1杯"
+        },
+        {
+          "id": "sample-yoshoku-2",
+          "name": "鶏もも肉",
+          "qty": "80g"
+        },
+        {
+          "id": "sample-yoshoku-3",
+          "name": "玉ねぎ",
+          "qty": "1/4個"
+        },
+        {
+          "id": "sample-yoshoku-4",
+          "name": "卵",
+          "qty": "2個"
+        },
+        {
+          "id": "sample-yoshoku-5",
+          "name": "ケチャップ",
+          "qty": "大さじ2"
+        },
+        {
+          "id": "sample-yoshoku-6",
+          "name": "バター",
+          "qty": "10g"
+        }
+      ],
+      "steps": "刻んだ玉ねぎと鶏肉を炒め、鶏肉に火が通ったらご飯とケチャップを加える。\n別のフライパンにバターを溶かし、溶き卵を焼く。\nケチャップライスを包み、好みでケチャップをかける。",
+      "notes": "",
+      "stores": [
+        "sample-yoshoku"
+      ]
+    },
+    "photo": "omurice"
+  }
+];
