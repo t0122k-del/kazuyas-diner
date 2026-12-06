@@ -13,6 +13,29 @@ const dinerModel = (() => {
     ethnic: { label: 'エスニック料理屋', image: 'assets/ethnic.webp', menuTitle: 'スパイス食堂のメニュー' },
     yoshoku: { label: '大衆洋食堂', image: 'assets/yoshoku.webp', menuTitle: '洋食メニュー' },
   };
+  const menuSectionLabels = {
+    appetizer: '前菜', rice: 'ご飯類', meat: '肉料理', fish: '魚料理', fried: '揚げ物',
+    dimsum: '点心', noodles: '麺類', dessert: 'デザート', salad: 'サラダ', soup: 'スープ',
+    main: 'メイン', pasta: 'パスタ', drink: 'ドリンク', side: '小鉢', sashimi: 'お造り',
+    grilled: '焼き物', simmered: '煮物', snack: 'おつまみ', skewer: '串焼き',
+    vegetables: '野菜', seafood: '魚介', bread: 'パン・サンドイッチ', curry: 'カレー',
+    other: 'その他', sauce: 'ソース・ドレッシング', unclassified: '未分類',
+  };
+  const menuSections = {
+    chinese: ['appetizer', 'rice', 'meat', 'fish', 'fried', 'dimsum', 'noodles', 'dessert'],
+    bistro: ['appetizer', 'salad', 'soup', 'main', 'pasta', 'dessert', 'drink', 'other'],
+    cafe: ['bread', 'main', 'salad', 'soup', 'dessert', 'drink', 'other'],
+    washoku: ['side', 'sashimi', 'grilled', 'simmered', 'fried', 'rice', 'noodles', 'dessert', 'other'],
+    izakaya: ['snack', 'sashimi', 'skewer', 'grilled', 'fried', 'rice', 'noodles', 'drink', 'other'],
+    teppan: ['appetizer', 'vegetables', 'seafood', 'meat', 'rice', 'dessert', 'drink', 'other'],
+    ethnic: ['appetizer', 'salad', 'main', 'curry', 'rice', 'noodles', 'dessert', 'drink', 'other'],
+    yoshoku: ['appetizer', 'salad', 'soup', 'main', 'rice', 'pasta', 'dessert', 'drink', 'other'],
+  };
+  const sampleSections = {
+    r1: 'main', r4: 'salad', r5: 'soup', r6: 'dimsum', r7: 'rice',
+    'sample-washoku-dish': 'grilled', 'sample-izakaya-dish': 'skewer', 'sample-teppan-dish': 'meat',
+    'sample-ethnic-dish': 'rice', 'sample-yoshoku-dish': 'rice',
+  };
   const photoFilenames = {
     r1: 'hamburg', r2: 'demiglace', r3: 'vinaigrette', r4: 'green-salad',
     r5: 'onion-soup', r6: 'gyoza', r7: 'fried-rice',
@@ -75,6 +98,16 @@ const dinerModel = (() => {
       ? 'assets/dishes/' + sample.filename + '.webp' : null;
   }
 
+  function menuSection(recipe, store) {
+    if (recipe.category === 'sauce') return 'sauce';
+    const options = menuSections[store.genre];
+    const saved = recipe.menuSections?.[store.id];
+    if (saved === 'unclassified' || options.includes(saved)) return saved;
+    const sample = samplePhotos.get(recipe.id);
+    const suggested = sample?.name === recipe.name ? sampleSections[recipe.id] : null;
+    return options.includes(suggested) ? suggested : 'unclassified';
+  }
+
   function addSampleEntries(source, records, field) {
     if (source.sampleMenuVersion === sampleMenuVersion) return records;
     const existingIds = new Set(records.map((record) => record?.id));
@@ -92,15 +125,21 @@ const dinerModel = (() => {
         desc: string(store.desc, fields.short),
       };
     }));
-    const storeIds = new Set(stores.map((store) => store.id));
+    const storeById = new Map(stores.map((store) => [store.id, store]));
     const recipes = unique(addSampleEntries(source, array(source.recipes), 'recipe').map((recipe) => {
       if (!recipe || !['main', 'sauce'].includes(recipe.category)) invalid();
+      const listed = [...new Set(array(recipe.stores).map(id))].filter((storeId) => storeById.has(storeId));
+      const sections = Object.fromEntries(listed.flatMap((storeId) => {
+        const section = recipe.menuSections?.[storeId];
+        return section === 'unclassified' || menuSections[storeById.get(storeId).genre].includes(section)
+          ? [[storeId, section]] : [];
+      }));
       return {
         id: id(recipe.id), name: string(recipe.name, fields.title, true), category: recipe.category,
         emoji: string(recipe.emoji, 32), minutes: string(recipe.minutes, fields.title),
         photo: normalizePhoto(recipe.photo),
         steps: string(recipe.steps, fields.long), notes: string(recipe.notes, fields.long),
-        stores: [...new Set(array(recipe.stores).map(id))].filter((storeId) => storeIds.has(storeId)),
+        stores: listed, menuSections: sections,
         ingredients: unique(array(recipe.ingredients).map((item) => {
           if (!item || (item.omitted !== undefined && typeof item.omitted !== 'boolean')) invalid();
           return { id: id(item.id), name: string(item.name, fields.title, true),
@@ -119,7 +158,8 @@ const dinerModel = (() => {
     })).filter((entry) => recipeMap.has(entry.recipeId));
     const checked = source.checked ?? {};
     if (typeof checked !== 'object' || !checked || Array.isArray(checked)) invalid();
-    const state = { version: 1, sampleMenuVersion, stores, recipes, order, checked };
+    const premiumStoreIds = [...new Set(array(source.premiumStoreIds ?? []).map(id))];
+    const state = { version: 1, sampleMenuVersion, stores, recipes, order, checked, premiumStoreIds };
     return reconcile(state);
   }
 
@@ -213,5 +253,6 @@ const dinerModel = (() => {
   }
 
   return { key, genres, fields, maxPhotoLength, recipePhotoSource, storageError,
+    menuSections, menuSectionLabels, menuSection,
     newId, normalize, initial, openStorage, reconcile, shopping };
 })();

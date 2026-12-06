@@ -167,6 +167,8 @@ label + label, label + .split, .split + label { margin-top: .85rem; }
 fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 legend { padding: 0; }
 .store-checks { margin-top: .35rem; }
+.store-menu-choice + .store-menu-choice { border-top: 1px solid var(--line); }
+.store-menu-category { margin: .05rem 0 .75rem 1.7rem; }
 .check-label { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; margin-top: 0; overflow-wrap: anywhere; }
 input[type="checkbox"] { flex: none; accent-color: var(--green); width: 1.16rem; height: 1.16rem; margin: 0; }
 .ingredient-editor {
@@ -260,3 +262,14 @@ dialog .actions { justify-content: flex-end; }
   .mini { padding-inline: .34rem; }
 }
 @media (prefers-reduced-motion: reduce) { .shop-card img { transition: none; } }
+
+.plan-panel { max-width: 38rem; }
+.plan-price { margin: .3rem 0 .75rem; }
+.plan-price strong { font: 700 clamp(2rem, 5vw, 2.75rem)/1.2 var(--serif); }
+.plan-price span { margin-left: .25rem; color: var(--muted); }
+.plan-test { margin-block: .85rem 0; }
+.plan-controls { display: grid; gap: .7rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.plan-controls > .button { justify-self: start; }
+.plan-form { display: grid; gap: .7rem; }
+.plan-form > .button { justify-self: start; }
+.plan-email { overflow-wrap: anywhere; color: var(--muted); }

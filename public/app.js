@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { genres, fields, maxPhotoLength, recipePhotoSource } = dinerModel;
+  const { genres, fields, maxPhotoLength, recipePhotoSource, menuSections, menuSectionLabels, menuSection } = dinerModel;
   const root = document.getElementById('app');
   const notice = document.getElementById('notice');
   const dialog = document.getElementById('dialog');
@@ -17,6 +17,12 @@
   let shoppingItems = [];
   let focusBeforeDialog;
   let recipePhotoEdit;
+  const menuFilters = new Map();
+  let billingState;
+  let billingIssue = '';
+  let pendingEmail = '';
+  let nextStoreRequest;
+  let billingCheck = 0;
 
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -95,7 +101,11 @@
     route = parseRoute();
     const entry = route.view === 'order-item' ? findOrder(route.id) : null;
     draft = { sauceId: entry?.sauceId ?? '', excluded: new Set(entry?.excluded ?? []) };
+    nextStoreRequest = undefined;
     draw();
+    if (route.view === 'plan' || (route.view === 'store-form' && route.id === 'new' && !billingState)) {
+      refreshBilling();
+    }
     if (focus) {
       const heading = root.querySelector('h1');
       heading?.focus({ preventScroll: true });
@@ -104,7 +114,7 @@
   }
 
   function currentTab() {
-    if (['town', 'store', 'store-form'].includes(route.view)) return 'town';
+    if (['town', 'store', 'store-form', 'plan'].includes(route.view)) return 'town';
     if (route.view === 'recipe' && findStore(route.context)) return 'town';
     if (route.view === 'order-item') return 'order';
     if (['recipe', 'recipe-form'].includes(route.view)) return 'recipes';
@@ -146,7 +156,7 @@
   }
 
   function townPage() {
-    return `${pageTitle('わたしの食の街', link('store-form/new', 'お店を作る'))}
+    return `${pageTitle('わたしの食の街', link('plan', '店舗を増やす'))}
     <section aria-labelledby="shops-title">
       <h2 id="shops-title" class="sr-only">店舗一覧</h2>
       ${stores().length ? `<div class="shop-grid">${stores().map((store, index) => {
@@ -182,6 +192,15 @@
     if (!store) return unavailable('店舗を表示できません', 'town');
     const genre = genres[store.genre];
     const menu = recipes().filter((recipe) => recipe.stores.includes(store.id));
+    const groups = new Map();
+    for (const recipe of menu) {
+      const section = menuSection(recipe, store);
+      if (!groups.has(section)) groups.set(section, []);
+      groups.get(section).push(recipe);
+    }
+    const filters = ['', ...menuSections[store.genre], ...['sauce', 'unclassified'].filter((id) => groups.has(id))];
+    const active = filters.includes(menuFilters.get(store.id)) ? menuFilters.get(store.id) : '';
+    const shown = active ? [active] : filters.filter((id) => groups.has(id));
     return `${back('town', '街に戻る')}
       <section class="store-shell theme-${store.genre}">
         <div class="store-banner">
@@ -192,14 +211,25 @@
           </div>
         </div>
         <div class="menu-stage">
+          <div class="menu-filters" role="group" aria-label="料理カテゴリ">
+            ${filters.map((id) => `<button type="button" data-action="filter-menu" data-id="${id}"
+              aria-pressed="${id === active}">${menuSectionLabels[id] ?? 'すべて'}</button>`).join('')}
+          </div>
           <section class="menu-book" aria-labelledby="menu-title">
             <div class="menu-sheet">
               <header class="menu-masthead">
                 <h2 id="menu-title"${store.genre === 'bistro' ? ' lang="en"' : ''}>${genre.menuTitle}</h2>
               </header>
               <div class="menu-body">
-                ${menu.length ? `<ul class="menu-layout${menu.length > 1 ? ' menu-spread' : ''}">${menu.map((recipe) => `<li>${recipeTile(recipe, store.id)}</li>`).join('')}</ul>` :
-                  emptyNote('このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
+                ${shown.some((id) => groups.has(id)) ? `<div class="menu-groups${shown.length > 1 ? ' menu-grouped' : ''}">
+                  ${shown.map((id) => `<section class="menu-group" aria-labelledby="section-${id}">
+                    <h3 id="section-${id}">${menuSectionLabels[id]}</h3>
+                    <ul class="menu-layout${groups.get(id).length > 1 ? ' menu-spread' : ''}">
+                      ${groups.get(id).map((recipe) => `<li>${recipeTile(recipe, store.id)}</li>`).join('')}
+                    </ul>
+                  </section>`).join('')}</div>` : emptyNote(active
+                    ? `「${menuSectionLabels[active]}」に登録された料理はありません。`
+                    : 'このお店にはまだメニューがありません。料理を登録するか、レシピ帳から掲載先に選べます。')}
               </div>
             </div>
           </section>
@@ -314,6 +344,8 @@
     const target = recipe ? 'recipe/' + recipe.id + (context ? '/' + context.id : '') :
       (context ? 'store/' + context.id : 'recipes');
     const formStores = recipe?.stores ?? (context ? [context.id] : []);
+    const startingSection = !recipe && context ? menuFilters.get(context.id) : '';
+    const isSauce = recipe ? recipe.category === 'sauce' : startingSection === 'sauce';
     const items = recipe?.ingredients?.length ? recipe.ingredients : [blankIngredient()];
     const photoSource = recipe ? recipePhotoSource(recipe) : null;
     return back(target, '戻る') + pageTitle(recipe ? 'レシピを編集' : '新しいレシピ') +
@@ -324,8 +356,8 @@
             <label>レシピ名<input name="name" required maxlength="${fields.title}" value="${escape(recipe?.name)}" placeholder="例：自家製ハンバーグ"></label>
             <div class="split">
               <label>種類<select name="category">
-                <option value="main"${selected(recipe?.category !== 'sauce')}>料理</option>
-                <option value="sauce"${selected(recipe?.category === 'sauce')}>ソース・ドレッシング</option>
+                <option value="main"${selected(!isSauce)}>料理</option>
+                <option value="sauce"${selected(isSauce)}>ソース・ドレッシング</option>
               </select></label>
               <label>調理時間<input name="minutes" maxlength="${fields.title}" value="${escape(recipe?.minutes)}" placeholder="例：20分ほど"></label>
             </div>
@@ -350,9 +382,24 @@
           </section>
           <section class="panel">
             <fieldset><legend>メニューに載せるお店</legend>
-              ${stores().length ? `<div class="store-checks">${stores().map((store) => `<label class="check-label">
-                <input type="checkbox" name="store" value="${store.id}"${checked(formStores.includes(store.id))}>
-                ${escape(store.name)}</label>`).join('')}</div>` : '<p class="muted">お店を作ると、ここで掲載先を選べます。</p>'}
+              ${stores().length ? `<div class="store-checks">${stores().map((store) => {
+                const listed = formStores.includes(store.id);
+                const options = menuSections[store.genre];
+                const current = recipe ? menuSection(recipe, store) : (store.id === context?.id ? startingSection : '');
+                return `<div class="store-menu-choice">
+                  <label class="check-label">
+                    <input type="checkbox" name="store" value="${store.id}"${checked(listed)}>
+                    ${escape(store.name)}
+                  </label>
+                  <label class="store-menu-category"${listed && !isSauce ? '' : ' hidden'}>
+                    ${escape(store.name)}でのカテゴリ
+                    <select name="menu-section-${store.id}"${listed && !isSauce ? '' : ' disabled'}>
+                      <option value="unclassified">未分類</option>
+                      ${options.map((id) => `<option value="${id}"${selected(id === current)}>${menuSectionLabels[id]}</option>`).join('')}
+                    </select>
+                  </label>
+                </div>`;
+              }).join('')}</div>` : '<p class="muted">お店を作ると、ここで掲載先を選べます。</p>'}
             </fieldset>
           </section>
         </div>
@@ -367,6 +414,12 @@
   function storeFormPage() {
     const store = findStore(route.id);
     if (route.id !== 'new' && !store) return unavailable('店舗を編集できません', 'town');
+    if (route.id === 'new' && (!billingState?.premium || billingState.remaining < 1)) {
+      const explanation = billingState?.premium ? '今月の追加枠は使い切りました。' :
+        (billingState ? '新規店舗の追加はPremiumで使えます。' : '契約状況を確認しています。');
+      return back('town', '街に戻る') + pageTitle('新しいお店') +
+        emptyNote(explanation, link('plan', 'プラン・契約状況を見る'));
+    }
     const target = store ? 'store/' + store.id : 'town';
     const genre = genres[store?.genre ?? 'chinese'];
     return back(target, '戻る') + pageTitle(store ? '店舗を編集' : '新しいお店') +
@@ -422,6 +475,47 @@
       </div>` : emptyNote('献立が空です。お店のメニューやレシピ帳から料理を追加できます。', link('town', '街へ行く')));
   }
 
+  function planPage() {
+    const state = billingState;
+    const available = state?.enabled;
+    const testMode = state?.mode === 'test';
+    let controls;
+    if (!available) {
+      controls = `<p class="muted">${escape(billingIssue || (state
+        ? '決済サービスの設定後に利用できます。' : '契約状況を確認しています。'))}</p>
+        ${billingIssue ? button('billing-refresh', 'もう一度確認') : ''}`;
+    } else if (!state.signedIn) {
+      controls = pendingEmail ? `<form data-form="billing-verify" class="plan-form">
+        <p>${escape(pendingEmail)} に届いた確認コードを入力してください。</p>
+        <label>確認コード<input name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6"></label>
+        <div class="actions"><button class="button primary" type="submit">ログイン</button>
+          ${button('billing-email', 'メールアドレスを変更', 'quiet')}</div>
+      </form>` : `<form data-form="billing-code" class="plan-form">
+        <label>メールアドレス<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <button class="button primary" type="submit">確認コードを送る</button>
+      </form>`;
+    } else {
+      controls = `<p class="plan-email">${escape(state.email)}</p>
+        ${state.premium ? `<p>今月あと <strong>${state.remaining}</strong> 店舗追加できます。</p>` :
+          (state.subscriptionPending ? '<p>契約の状態を契約管理でご確認ください。</p>' : '')}
+        <div class="actions">
+          ${state.premium ? (state.remaining > 0 ? link('store-form/new', '店舗を追加', 'primary') : '') :
+            (state.subscriptionPending ? '' : button('billing-checkout', testMode ? 'テスト決済を開く' : '申込みへ進む', 'primary'))}
+          ${state.manageable ? button('billing-portal', '契約管理') : ''}
+          ${button('billing-refresh', '契約状況を更新', 'quiet')}
+          ${button('billing-logout', 'ログアウト', 'quiet')}
+        </div>`;
+    }
+    return back('town', '街に戻る') + pageTitle('店舗を増やす') +
+      `<section class="panel plan-panel">
+        <h2 lang="en">Premium</h2>
+        <p class="plan-price"><strong>480円</strong><span>／月</span></p>
+        <p>好きな店名とジャンルで、日本時間の毎月1日から月2店舗まで作れます。作った店舗は解約後も引き続き使えます。</p>
+        ${testMode ? '<p class="notice plan-test">テスト決済モードです。実際の請求はありません。</p>' : ''}
+        <div class="plan-controls">${controls}</div>
+      </section>`;
+  }
+
   function shoppingCount() {
     return shoppingItems.filter((item) => item.checked).length + ' / ' + shoppingItems.length + ' 件チェック済み';
   }
@@ -464,7 +558,7 @@
   const pages = {
     town: townPage, store: storePage, recipes: recipeBookPage, recipe: recipePage,
     'order-item': recipePage, 'recipe-form': recipeFormPage, 'store-form': storeFormPage,
-    order: orderPage, shopping: shoppingPage, data: dataPage,
+    order: orderPage, shopping: shoppingPage, data: dataPage, plan: planPage,
   };
 
   function showDialog(title, body, acceptLabel, accept) {
@@ -684,12 +778,17 @@
       });
     }
     const previous = findRecipe(route.id);
+    const listed = values.getAll('store');
     const recipe = {
       id: previous?.id ?? dinerModel.newId(), name, category: String(values.get('category')),
       emoji: previous?.emoji ?? '', minutes: String(values.get('minutes')).trim(),
       photo: recipePhotoEdit?.photo,
       steps: String(values.get('steps')).trim(), notes: String(values.get('notes')).trim(),
-      stores: values.getAll('store'), ingredients,
+      stores: listed, ingredients,
+      menuSections: Object.fromEntries(listed.flatMap((storeId) => {
+        const section = values.get('menu-section-' + storeId);
+        return section === null ? [] : [[storeId, section]];
+      })),
     };
     const next = previous ? recipes().map((item) => item.id === recipe.id ? recipe : item) : [...recipes(), recipe];
     if (commit({ ...storage.data, recipes: next })) {
@@ -698,7 +797,119 @@
     }
   }
 
-  function saveStore(form) {
+  async function billingRequest(action, fields = {}) {
+    if (!['https:', 'http:'].includes(location.protocol)) {
+      if (action === 'status') return { enabled: false };
+      throw new Error('契約機能は配信先のWebアプリからご利用ください。');
+    }
+    let response;
+    try {
+      response = await fetch('/api/billing', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...fields }), redirect: 'error',
+      });
+    } catch {
+      throw new Error('契約サービスに接続できませんでした。');
+    }
+    const type = response.headers.get('content-type') || '';
+    if (!type.includes('application/json')) {
+      if (action === 'status' && [404, 405, 501].includes(response.status)) return { enabled: false };
+      throw new Error('契約サービスの応答を確認できませんでした。');
+    }
+    const data = await response.json();
+    if (!response.ok && !(action === 'status' && data.enabled === false)) {
+      throw new Error(data.error || '契約サービスの操作に失敗しました。');
+    }
+    return data;
+  }
+
+  function syncPremiumStores(remoteStores) {
+    const known = new Set([...storage.data.premiumStoreIds, ...stores().map((store) => store.id)]);
+    const additions = remoteStores.filter((store) => /^[0-9a-f]{24}$/.test(store.id) &&
+      Object.hasOwn(genres, store.genre) && !known.has(store.id));
+    if (!additions.length) return true;
+    return commit({
+      ...storage.data, stores: [...stores(), ...additions],
+      premiumStoreIds: [...storage.data.premiumStoreIds, ...additions.map((store) => store.id)],
+    });
+  }
+
+  async function refreshBilling() {
+    const expected = route;
+    const check = ++billingCheck;
+    try {
+      const result = await billingRequest('status');
+      if (route !== expected || check !== billingCheck) return;
+      billingState = result;
+      billingIssue = '';
+      syncPremiumStores(result.stores || []);
+    } catch (error) {
+      if (route !== expected || check !== billingCheck) return;
+      billingState = { enabled: false };
+      billingIssue = error.message;
+    }
+    draw();
+  }
+
+  async function submitPlan(form) {
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const data = new FormData(form);
+    try {
+      if (form.dataset.form === 'billing-code') {
+        const email = String(data.get('email')).trim();
+        await billingRequest('send-code', { email });
+        if (!form.isConnected) return;
+        pendingEmail = email;
+        draw();
+        root.querySelector('[name="code"]')?.focus();
+      } else {
+        await billingRequest('verify-code', { email: pendingEmail, code: String(data.get('code')).trim() });
+        pendingEmail = '';
+        if (route.view === 'plan') await refreshBilling();
+      }
+    } catch (error) {
+      message(error.message);
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  async function openBillingPage(action, trigger) {
+    if (trigger.disabled) return;
+    trigger.disabled = true;
+    try {
+      const result = await billingRequest(action);
+      const url = new URL(result.url);
+      const host = action === 'checkout' ? 'checkout.stripe.com' : 'billing.stripe.com';
+      if (url.protocol !== 'https:' || url.hostname !== host || url.username || url.password) {
+        throw new Error('決済ページのURLを確認できませんでした。');
+      }
+      if (trigger.isConnected) location.assign(url.href);
+    } catch (error) {
+      message(error.message);
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  async function logoutBilling(trigger) {
+    if (trigger.disabled) return;
+    trigger.disabled = true;
+    try {
+      await billingRequest('logout');
+      billingState = undefined;
+      pendingEmail = '';
+      if (route.view === 'plan') await refreshBilling();
+    } catch (error) {
+      message(error.message);
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  async function saveStore(form) {
     const values = new FormData(form);
     const name = String(values.get('name')).trim();
     if (!name) {
@@ -709,13 +920,35 @@
     }
     const previous = findStore(route.id);
     const store = {
-      id: previous?.id ?? dinerModel.newId(), name,
+      id: previous?.id, name,
       genre: String(values.get('genre')), desc: String(values.get('desc')).trim(),
     };
-    const next = previous ? stores().map((item) => item.id === store.id ? store : item) : [...stores(), store];
-    if (commit({ ...storage.data, stores: next })) {
-      go('store/' + store.id);
-      message('店舗を保存しました。');
+    if (previous) {
+      const next = stores().map((item) => item.id === store.id ? store : item);
+      if (commit({ ...storage.data, stores: next })) {
+        go('store/' + store.id);
+        message('店舗を保存しました。');
+      }
+      return;
+    }
+    if (route.id !== 'new' || !billingState?.premium || billingState.remaining < 1) return;
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    nextStoreRequest ??= dinerModel.newId();
+    try {
+      const result = await billingRequest('create-store', { ...store, requestId: nextStoreRequest });
+      if (billingState?.premium) billingState.remaining = result.remaining;
+      if (!syncPremiumStores([result.store])) {
+        message('店舗は追加済みです。プラン画面で契約状況を更新すると、店舗を再取得できます。');
+      } else if (form.isConnected) {
+        go('store/' + result.store.id);
+        message('店舗を追加しました。');
+      }
+    } catch (error) {
+      message(error.message);
+    } finally {
+      submit.disabled = false;
     }
   }
 
@@ -746,6 +979,20 @@
   }
 
   const actions = {
+    'filter-menu': (trigger) => {
+      menuFilters.set(route.id, trigger.dataset.id);
+      draw();
+      root.querySelector('.menu-filters [aria-pressed="true"]')?.focus({ preventScroll: true });
+    },
+    'billing-refresh': refreshBilling,
+    'billing-checkout': (trigger) => openBillingPage('checkout', trigger),
+    'billing-portal': (trigger) => openBillingPage('portal', trigger),
+    'billing-logout': logoutBilling,
+    'billing-email': () => {
+      pendingEmail = '';
+      draw();
+      root.querySelector('[name="email"]')?.focus();
+    },
     'toggle-for-order': toggleToday,
     'add-order': () => saveOrder(false),
     'update-order': () => saveOrder(true),
@@ -812,6 +1059,15 @@
     if (input.id === 'sauce-choice') selectSauce(input.value);
     else if (input.id === 'backup-input') importBackup(input);
     else if (input.id === 'recipe-photo') selectRecipePhoto(input);
+    else if (input.name === 'store' || input.name === 'category') {
+      const form = input.form;
+      const isSauce = form.elements.category.value === 'sauce';
+      for (const choice of form.querySelectorAll('.store-menu-choice')) {
+        const enabled = !isSauce && choice.querySelector('input').checked;
+        choice.querySelector('.store-menu-category').hidden = !enabled;
+        choice.querySelector('select').disabled = !enabled;
+      }
+    }
     else if (input.id === 'store-genre') document.getElementById('store-preview').src = genres[input.value].image;
     else if (input.id === 'recipe-filter') {
       recipeFilter = input.value;
@@ -823,6 +1079,7 @@
     event.preventDefault();
     if (event.target.dataset.form === 'recipe') saveRecipe(event.target);
     else if (event.target.dataset.form === 'store') saveStore(event.target);
+    else if (['billing-code', 'billing-verify'].includes(event.target.dataset.form)) submitPlan(event.target);
   });
 
   window.addEventListener('hashchange', () => syncRoute(true));

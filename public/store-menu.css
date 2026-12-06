@@ -80,6 +80,38 @@
   margin: .9rem auto 0;
 }
 
+.menu-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  max-width: 59rem;
+  margin: 0 auto .8rem;
+}
+
+.menu-filters button {
+  min-height: 2.75rem;
+  padding: .26rem .64rem;
+  border: 1px solid #947e63;
+  border-radius: .2rem;
+  background: #fffaf1;
+  color: #493727;
+  font-size: .89rem;
+  font-weight: 680;
+}
+
+.menu-filters button:hover { background: #f4ead7; }
+.menu-filters [aria-pressed="true"] { background: #3b2c24; color: #fffaf0; border-color: #3b2c24; }
+.theme-chinese .menu-filters [aria-pressed="true"] { background: #81261b; border-color: #81261b; }
+.theme-washoku .menu-filters [aria-pressed="true"] { background: #263e52; border-color: #263e52; }
+
+.menu-groups { display: grid; gap: 1.05rem clamp(1.7rem, 5vw, 3.4rem); }
+.menu-group { min-width: 0; }
+.menu-group h3 {
+  margin-bottom: .35rem;
+  color: var(--menu-title-ink, var(--menu-ink, #302319));
+  font-size: clamp(1.05rem, 1.7vw, 1.26rem);
+}
+
 .menu-layout { display: grid; gap: .35rem var(--menu-column-gap, 1.7rem); }
 .menu-layout li { min-width: 0; }
 .menu-layout .recipe-tile {
@@ -390,9 +422,13 @@
 
 @media (min-width: 46rem) {
   .theme-chinese .menu-spread, .theme-bistro .menu-spread, .theme-cafe .menu-spread,
-  .theme-izakaya .menu-spread, .theme-ethnic .menu-spread {
+  .theme-izakaya .menu-spread, .theme-ethnic .menu-spread,
+  .theme-chinese .menu-grouped, .theme-bistro .menu-grouped, .theme-cafe .menu-grouped,
+  .theme-izakaya .menu-grouped, .theme-ethnic .menu-grouped {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .menu-grouped .menu-layout { grid-template-columns: 1fr; }
+  .theme-chinese .menu-grouped .menu-spread::after { content: none; }
   .theme-chinese .menu-spread::after {
     content: '';
     position: absolute;
@@ -430,4 +466,6 @@
   .store-banner::after { background: linear-gradient(90deg, #17140ff2, #17140f99 75%, #17140f48); }
   .menu-layout .dish-photo { width: clamp(4.15rem, 18vw, 5.4rem); }
   .menu-layout .recipe-tile { column-gap: .61rem; }
+  .menu-filters { gap: .28rem; }
+  .menu-filters button { padding-inline: .44rem; }
 }
