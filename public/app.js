@@ -1,6 +1,6 @@
 'use strict';
 
-(() => {
+void (async () => {
   const { trial, genres, fields, maxPhotoLength, maxFacadeLength, recipePhotoSource, menuSections, menuSectionLabels, menuSection } = dinerModel;
   const root = document.getElementById('app');
   const notice = document.getElementById('notice');
@@ -11,6 +11,12 @@
   if (document.body.hasAttribute('data-premium-trial') && !trial) {
     root.innerHTML = '<h1>Premium試験版</h1><p>ZIPを展開し、premium-test.htmlを手元のブラウザで開いてください。</p>';
     return;
+  }
+  if (trial?.hosted) {
+    const navigation = document.querySelectorAll('.masthead [href^="#"]');
+    for (const item of navigation) item.hidden = true;
+    if (!await trial.openHosted(root)) return;
+    for (const item of navigation) item.hidden = false;
   }
   if (trial) document.getElementById('premium-trial-notice').hidden = false;
 
@@ -536,6 +542,7 @@
           <div class="plan-controls">
             ${remaining ? link('store-form/new', '店舗を追加', 'primary') :
               '<p>今月の2枠を使いました。再度試すには、データ管理で試験データを初期状態に戻せます。</p>'}
+            ${trial.hosted ? button('trial-logout', '試験版から退出', 'quiet') : ''}
           </div>
         </section>`;
     }
@@ -546,7 +553,8 @@
     if (!available) {
       controls = `<p class="muted">${escape(billingIssue || (state
         ? '決済サービスの設定後に利用できます。' : '契約状況を確認しています。'))}</p>
-        ${billingIssue ? button('billing-refresh', 'もう一度確認') : ''}`;
+        ${billingIssue ? button('billing-refresh', 'もう一度確認') : ''}
+        ${state ? '<a class="button secondary" href="./premium-test.html">Premium試験版を開く</a>' : ''}`;
     } else if (!state.signedIn) {
       controls = pendingEmail ? `<form data-form="billing-verify" class="plan-form">
         <p>${escape(pendingEmail)} に届いた確認コードを入力してください。</p>
@@ -924,6 +932,7 @@
 
   async function requestStoreImage(kind, details) {
     if (!trial) return billingRequest(kind === 'menu' ? 'generate-menu-background' : 'generate-storefront', details);
+    if (trial.hosted) return trial.request('generate', { kind, ...details });
     const setup = '試験版でAI生成を使うには、READMEの手順で画像生成サーバーを起動してください。';
     if (!['http:', 'https:'].includes(location.protocol)) throw new Error(setup);
     const response = await fetch('/api/restaurant-image', {
@@ -1166,6 +1175,17 @@
     }),
     'copy-shopping': copyShopping,
     'remove-photo': removeRecipePhoto,
+    'trial-logout': async (trigger) => {
+      trigger.disabled = true;
+      try {
+        await trial.request('logout');
+        location.assign('./premium-test.html');
+      } catch (error) {
+        message(error.message);
+      } finally {
+        trigger.disabled = false;
+      }
+    },
     'generate-store-image': generateStoreImage,
     'reset-store-image': (trigger) => {
       const kind = trigger.closest('[data-image-editor]').dataset.imageEditor;

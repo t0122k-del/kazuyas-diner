@@ -5,6 +5,7 @@
   "outputDirectory": "public",
   "fluid": true,
   "functions": {
-    "api/billing.mjs": { "maxDuration": 120 }
+    "api/billing.mjs": { "maxDuration": 120 },
+    "api/trial.mjs": { "maxDuration": 120 }
   }
 }
