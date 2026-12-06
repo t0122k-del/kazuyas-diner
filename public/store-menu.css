@@ -469,3 +469,10 @@
   .menu-filters { gap: .28rem; }
   .menu-filters button { padding-inline: .44rem; }
 }
+
+.store-shell .menu-sheet.has-generated-paper {
+  background-image: linear-gradient(#fffbf1ad, #fffbf1ad), var(--generated-paper);
+  background-position: center top;
+  background-size: auto, 100% auto;
+  background-repeat: no-repeat, repeat-y;
+}

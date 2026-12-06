@@ -1,7 +1,8 @@
 'use strict';
 
 const dinerModel = (() => {
-  const key = 'kazuyas-diner-web-v1';
+  const trial = typeof dinerPremiumTrial === 'undefined' ? null : dinerPremiumTrial;
+  const key = trial?.key ?? 'kazuyas-diner-web-v1';
   const legacyKey = 'kazuya-diner-m2-v02';
   const genres = {
     chinese: { label: '町中華', image: 'assets/chinese.webp', menuTitle: 'お品書き' },
@@ -47,6 +48,7 @@ const dinerModel = (() => {
   ]);
   const sampleMenuVersion = 2;
   const maxPhotoLength = 96 * 1024;
+  const maxFacadeLength = 180 * 1024;
   const photoPattern = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/;
   const fields = { title: 100, quantity: 100, short: 200, long: 12000 };
   const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -85,9 +87,9 @@ const dinerModel = (() => {
     return records;
   }
 
-  function normalizePhoto(photo) {
+  function normalizePhoto(photo, max = maxPhotoLength) {
     if (photo === undefined || photo === null) return photo;
-    if (typeof photo !== 'string' || photo.length > maxPhotoLength || !photoPattern.test(photo)) invalid();
+    if (typeof photo !== 'string' || photo.length > max || !photoPattern.test(photo)) invalid();
     return photo;
   }
 
@@ -118,11 +120,14 @@ const dinerModel = (() => {
 
   function normalize(source) {
     if (!source || (source.version !== undefined && source.version !== 1)) invalid();
+    if (!trial && Object.hasOwn(source, 'premiumTrial')) invalid();
     const stores = unique(addSampleEntries(source, array(source.stores), 'store').map((store) => {
       if (!store || !Object.hasOwn(genres, store.genre)) invalid();
       return {
         id: id(store.id), name: string(store.name, fields.title, true), genre: store.genre,
         desc: string(store.desc, fields.short),
+        facade: normalizePhoto(store.facade, maxFacadeLength),
+        menuBackground: normalizePhoto(store.menuBackground, maxFacadeLength),
       };
     }));
     const storeById = new Map(stores.map((store) => [store.id, store]));
@@ -160,6 +165,7 @@ const dinerModel = (() => {
     if (typeof checked !== 'object' || !checked || Array.isArray(checked)) invalid();
     const premiumStoreIds = [...new Set(array(source.premiumStoreIds ?? []).map(id))];
     const state = { version: 1, sampleMenuVersion, stores, recipes, order, checked, premiumStoreIds };
+    if (trial) state.premiumTrial = trial.ledger(source.premiumTrial);
     return reconcile(state);
   }
 
@@ -238,7 +244,7 @@ const dinerModel = (() => {
     let persisted;
     try {
       persisted = localStorage.getItem(key);
-      const previous = persisted ? null : localStorage.getItem(legacyKey);
+      const previous = (persisted || trial) ? null : localStorage.getItem(legacyKey);
       if (!persisted && !previous) return { data: initial(), persisted };
       try {
         return { data: normalize(JSON.parse(persisted ?? previous)), persisted };
@@ -252,7 +258,7 @@ const dinerModel = (() => {
     }
   }
 
-  return { key, genres, fields, maxPhotoLength, recipePhotoSource, storageError,
+  return { key, trial, genres, fields, maxPhotoLength, maxFacadeLength, recipePhotoSource, storageError,
     menuSections, menuSectionLabels, menuSection,
     newId, normalize, initial, openStorage, reconcile, shopping };
 })();

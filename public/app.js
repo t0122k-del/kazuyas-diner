@@ -1,12 +1,18 @@
 'use strict';
 
 (() => {
-  const { genres, fields, maxPhotoLength, recipePhotoSource, menuSections, menuSectionLabels, menuSection } = dinerModel;
+  const { trial, genres, fields, maxPhotoLength, maxFacadeLength, recipePhotoSource, menuSections, menuSectionLabels, menuSection } = dinerModel;
   const root = document.getElementById('app');
   const notice = document.getElementById('notice');
   const dialog = document.getElementById('dialog');
   const toast = document.getElementById('toast');
   const count = document.getElementById('order-count');
+
+  if (document.body.hasAttribute('data-premium-trial') && !trial) {
+    root.innerHTML = '<h1>Premium試験版</h1><p>ZIPを展開し、premium-test.htmlを手元のブラウザで開いてください。</p>';
+    return;
+  }
+  if (trial) document.getElementById('premium-trial-notice').hidden = false;
 
   let storage = dinerModel.openStorage();
   let route;
@@ -17,6 +23,7 @@
   let shoppingItems = [];
   let focusBeforeDialog;
   let recipePhotoEdit;
+  let storeImageEdit;
   const menuFilters = new Map();
   let billingState;
   let billingIssue = '';
@@ -90,7 +97,8 @@
     // The skip link focuses the main landmark without changing the current view.
     if (location.hash === '#main-content' && route) return route;
     const [view = 'town', id = '', context = ''] = location.hash.slice(1).split('/');
-    return { view: Object.hasOwn(pages, view) ? view : 'town', id, context };
+    const defaultView = trial && !location.hash ? 'plan' : 'town';
+    return { view: Object.hasOwn(pages, view) ? view : defaultView, id, context };
   }
 
   function syncRoute(focus = false) {
@@ -103,7 +111,7 @@
     draft = { sauceId: entry?.sauceId ?? '', excluded: new Set(entry?.excluded ?? []) };
     nextStoreRequest = undefined;
     draw();
-    if (route.view === 'plan' || (route.view === 'store-form' && route.id === 'new' && !billingState)) {
+    if (!trial && (route.view === 'plan' || (route.view === 'store-form' && route.id === 'new' && !billingState))) {
       refreshBilling();
     }
     if (focus) {
@@ -122,11 +130,17 @@
   }
 
   function draw() {
+    if (trial) billingState = trial.status(storage.data);
     root.innerHTML = pages[route.view]();
     const recipeForm = root.querySelector('[data-form="recipe"]');
     const editedRecipe = recipeForm ? findRecipe(route.id) : null;
     recipePhotoEdit = recipeForm
       ? { form: recipeForm, recipe: editedRecipe, photo: editedRecipe?.photo, pending: false }
+      : null;
+    const storeForm = root.querySelector('[data-form="store"]');
+    const editedStore = storeForm ? findStore(route.id) : null;
+    storeImageEdit = storeForm
+      ? { form: storeForm, images: { facade: editedStore?.facade, menu: editedStore?.menuBackground }, busy: false }
       : null;
     for (const item of document.querySelectorAll('[data-nav]')) {
       if (item.dataset.nav === currentTab()) item.setAttribute('aria-current', 'page');
@@ -137,7 +151,7 @@
     const heading = root.querySelector('h1');
     if (heading) {
       heading.tabIndex = -1;
-      document.title = heading.textContent.trim() + ' | Kazuya’s Diner';
+      document.title = heading.textContent.trim() + ' | Kazuya’s Diner' + (trial ? ' 試験版' : '');
     }
   }
 
@@ -162,7 +176,7 @@
       ${stores().length ? `<div class="shop-grid">${stores().map((store, index) => {
         const genre = genres[store.genre];
         return `<a class="shop-card" href="#store/${store.id}">
-          <img src="${genre.image}" alt="" width="640" height="500"${index === 0 ? ' fetchpriority="high"' : ' loading="lazy"'}>
+          <img src="${escape(store.facade ?? genre.image)}" alt="" width="640" height="500"${index === 0 ? ' fetchpriority="high"' : ' loading="lazy"'}>
           <div class="shop-copy">
             <p class="shop-genre">${genre.label}</p>
             <h3>${escape(store.name)}</h3>
@@ -201,10 +215,13 @@
     const filters = ['', ...menuSections[store.genre], ...['sauce', 'unclassified'].filter((id) => groups.has(id))];
     const active = filters.includes(menuFilters.get(store.id)) ? menuFilters.get(store.id) : '';
     const shown = active ? [active] : filters.filter((id) => groups.has(id));
+    const menuPaper = store.menuBackground
+      ? ` class="menu-sheet has-generated-paper" style="--generated-paper: url('${escape(store.menuBackground)}')"`
+      : ' class="menu-sheet"';
     return `${back('town', '街に戻る')}
       <section class="store-shell theme-${store.genre}">
         <div class="store-banner">
-          <img src="${genre.image}" alt="" width="640" height="500" fetchpriority="high">
+          <img src="${escape(store.facade ?? genre.image)}" alt="" width="640" height="500" fetchpriority="high">
           <div class="store-banner-copy"><p class="eyebrow">${genre.label}</p>
             <h1>${escape(store.name)}</h1>
             ${store.desc ? `<p>${escape(store.desc)}</p>` : ''}
@@ -216,7 +233,7 @@
               aria-pressed="${id === active}">${menuSectionLabels[id] ?? 'すべて'}</button>`).join('')}
           </div>
           <section class="menu-book" aria-labelledby="menu-title">
-            <div class="menu-sheet">
+            <div${menuPaper}>
               <header class="menu-masthead">
                 <h2 id="menu-title"${store.genre === 'bistro' ? ' lang="en"' : ''}>${genre.menuTitle}</h2>
               </header>
@@ -411,6 +428,37 @@
       </form>`;
   }
 
+  function storeImageTemplate(kind, genre) {
+    if (kind === 'facade') return genres[genre].image;
+    return 'assets/menu-textures/' + (genre === 'washoku' ? 'washi' : genre) + '.webp';
+  }
+
+  function storeImageEditor(kind, genre, image) {
+    const isFacade = kind === 'facade';
+    const title = isFacade ? 'お店の外観' : 'メニュー表の背景';
+    return `<section class="panel facade-editor" data-image-editor="${kind}" aria-labelledby="${kind}-title">
+      <h2 id="${kind}-title">${title}</h2>
+      <figure class="facade-preview">
+        <img data-image-preview src="${escape(image ?? storeImageTemplate(kind, genre))}" alt="${title}のプレビュー" width="640" height="500">
+        <figcaption data-image-caption>${image ? '保存した画像' : 'ジャンルの既定画像'}</figcaption>
+      </figure>
+      <label>${isFacade ? '外観' : 'メニュー表'}の雰囲気<select data-image-mood>
+        <option value="classic">定番</option>
+        <option value="warm">あたたかい</option>
+        <option value="modern">すっきり</option>
+        <option value="vintage">レトロ</option>
+      </select></label>
+      <div class="actions">
+        ${button('generate-store-image', isFacade ? 'AIで外観を生成' : 'AIでメニュー背景を生成')}
+        <button class="button quiet" type="button" data-action="reset-store-image"${image ? '' : ' hidden'}>既定画像に戻す</button>
+      </div>
+      <label>${isFacade ? '外観' : 'メニュー背景'}の画像ファイルを選ぶ
+        <input data-store-image-file type="file" accept="image/jpeg,image/png,image/webp">
+      </label>
+      <p class="muted image-status" data-image-status role="status"></p>
+    </section>`;
+  }
+
   function storeFormPage() {
     const store = findStore(route.id);
     if (route.id !== 'new' && !store) return unavailable('店舗を編集できません', 'town');
@@ -421,19 +469,22 @@
         emptyNote(explanation, link('plan', 'プラン・契約状況を見る'));
     }
     const target = store ? 'store/' + store.id : 'town';
-    const genre = genres[store?.genre ?? 'chinese'];
+    const genre = store?.genre ?? 'chinese';
     return back(target, '戻る') + pageTitle(store ? '店舗を編集' : '新しいお店') +
       `<form data-form="store" class="edit-grid">
         <div class="panel">
           <label>店名<input name="name" required maxlength="${fields.title}" value="${escape(store?.name)}" placeholder="例：夜更けの食堂"></label>
           <label>ジャンル<select name="genre" id="store-genre">
             ${Object.entries(genres).map(([value, info]) =>
-              `<option value="${value}"${selected(value === (store?.genre ?? 'chinese'))}>${info.label}</option>`).join('')}
+              `<option value="${value}"${selected(value === genre)}>${info.label}</option>`).join('')}
           </select></label>
           <label>お店の紹介<textarea name="desc" rows="3" maxlength="${fields.short}" placeholder="例：手作り餃子と炒飯の店">${escape(store?.desc)}</textarea></label>
         </div>
-        <figure class="facade-preview"><img id="store-preview" src="${genre.image}" alt="" width="640" height="500">
-          <figcaption>ジャンルに合わせた外観・メニュー</figcaption></figure>
+        <div class="stack">
+          <p class="muted facade-help">AI生成は外観とメニュー背景あわせて月2回までです。生成時にジャンルと雰囲気をOpenAIに送り、1枚ずつ作ります。メニューの文字はアプリで表示します。</p>
+          ${storeImageEditor('facade', genre, store?.facade)}
+          ${storeImageEditor('menu', genre, store?.menuBackground)}
+        </div>
         <div class="form-actions actions">
           <button class="button primary" type="submit">店舗を保存</button>
           ${link(target, 'キャンセル', 'quiet')}
@@ -476,6 +527,18 @@
   }
 
   function planPage() {
+    if (trial) {
+      const remaining = billingState.remaining;
+      return back('town', '街に戻る') + pageTitle('Premium 解放済み') +
+        `<section class="panel plan-panel">
+          <h2>店舗を増やす</h2>
+          <p>今月あと <strong>${remaining}</strong> 店舗追加できます。</p>
+          <div class="plan-controls">
+            ${remaining ? link('store-form/new', '店舗を追加', 'primary') :
+              '<p>今月の2枠を使いました。再度試すには、データ管理で試験データを初期状態に戻せます。</p>'}
+          </div>
+        </section>`;
+    }
     const state = billingState;
     const available = state?.enabled;
     const testMode = state?.mode === 'test';
@@ -599,11 +662,12 @@
   }
 
   function exportBackup() {
-    const json = new Blob([JSON.stringify(storage.data, null, 2)], { type: 'application/json' });
+    const payload = trial ? { format: trial.backupFormat, data: storage.data } : storage.data;
+    const json = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(json);
     const download = document.createElement('a');
     download.href = url;
-    download.download = 'kazuyas-diner-backup.json';
+    download.download = trial ? 'kazuyas-diner-premium-trial-backup.json' : 'kazuyas-diner-backup.json';
     document.body.append(download);
     download.click();
     download.remove();
@@ -617,7 +681,8 @@
     if (!file) return;
     let incoming;
     try {
-      incoming = dinerModel.normalize(JSON.parse(await file.text()));
+      const payload = JSON.parse(await file.text());
+      incoming = dinerModel.normalize(trial && payload?.format === trial.backupFormat ? payload.data : payload);
     } catch {
       message('読み込めませんでした。Kazuya’s DinerのバックアップJSONを選んでください。');
       return;
@@ -686,7 +751,7 @@
     document.getElementById('shopping-count').textContent = shoppingCount();
   }
 
-  async function preparePhoto(file) {
+  async function preparePhoto(file, maxLength = maxPhotoLength) {
     if (file.size > 30 * 1024 * 1024) throw new Error('30 MB以下の写真を選んでください。');
     const url = URL.createObjectURL(file);
     try {
@@ -708,7 +773,7 @@
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         const photo = canvas.toDataURL('image/jpeg', quality);
-        if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= maxPhotoLength) return photo;
+        if (photo.startsWith('data:image/jpeg;base64,') && photo.length <= maxLength) return photo;
       }
       throw new Error('この写真を保存できる大きさに変換できませんでした。');
     } finally {
@@ -798,6 +863,7 @@
   }
 
   async function billingRequest(action, fields = {}) {
+    if (trial) throw new Error('Premium試験版では支払いサービスに接続しません。');
     if (!['https:', 'http:'].includes(location.protocol)) {
       if (action === 'status') return { enabled: false };
       throw new Error('契約機能は配信先のWebアプリからご利用ください。');
@@ -821,6 +887,74 @@
       throw new Error(data.error || '契約サービスの操作に失敗しました。');
     }
     return data;
+  }
+
+  function updateStoreImages(edit, kind, status) {
+    if (storeImageEdit !== edit || !edit.form.isConnected) return;
+    const form = edit.form;
+    for (const panel of form.querySelectorAll('[data-image-editor]')) {
+      const target = panel.dataset.imageEditor;
+      const image = edit.images[target];
+      panel.querySelector('[data-image-preview]').src = image ?? storeImageTemplate(target, form.elements.genre.value);
+      panel.querySelector('[data-image-caption]').textContent = image ? '選択中の画像' : 'ジャンルの既定画像';
+      panel.querySelector('[data-action="reset-store-image"]').hidden = !image;
+      for (const control of panel.querySelectorAll('button, input, select')) control.disabled = edit.busy;
+      if (target === kind && status !== undefined) panel.querySelector('[data-image-status]').textContent = status;
+    }
+    form.elements.genre.disabled = edit.busy;
+    form.querySelector('[type="submit"]').disabled = edit.busy;
+  }
+
+  async function chooseStoreImage(kind, getPhoto, waiting) {
+    const edit = storeImageEdit;
+    if (!edit || edit.busy) return;
+    edit.busy = true;
+    updateStoreImages(edit, kind, waiting);
+    let status;
+    try {
+      edit.images[kind] = await getPhoto();
+      status = 'この画像を使うには「店舗を保存」を押してください。';
+    } catch (error) {
+      status = error.message;
+    } finally {
+      edit.busy = false;
+      updateStoreImages(edit, kind, status);
+    }
+  }
+
+  async function requestStoreImage(kind, details) {
+    if (!trial) return billingRequest(kind === 'menu' ? 'generate-menu-background' : 'generate-storefront', details);
+    const setup = '試験版でAI生成を使うには、READMEの手順で画像生成サーバーを起動してください。';
+    if (!['http:', 'https:'].includes(location.protocol)) throw new Error(setup);
+    const response = await fetch('/api/restaurant-image', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, ...details }), redirect: 'error',
+    }).catch(() => null);
+    if (!response?.headers.get('content-type')?.includes('application/json')) throw new Error(setup);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '画像を生成できませんでした。');
+    return result;
+  }
+
+  function generateStoreImage(trigger) {
+    const panel = trigger.closest('[data-image-editor]');
+    const kind = panel.dataset.imageEditor;
+    const details = { genre: trigger.form.elements.genre.value, mood: panel.querySelector('[data-image-mood]').value };
+    return chooseStoreImage(kind, async () => {
+      const { photo } = await requestStoreImage(kind, details);
+      if (typeof photo !== 'string' || !photo.startsWith('data:image/jpeg;base64,')) {
+        throw new Error('生成した画像を読み込めませんでした。');
+      }
+      return preparePhoto(await (await fetch(photo)).blob(), maxFacadeLength);
+    }, '画像を生成しています。1〜2分ほどかかる場合があります。');
+  }
+
+  function selectStoreImage(input) {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    const kind = input.closest('[data-image-editor]').dataset.imageEditor;
+    return chooseStoreImage(kind, () => preparePhoto(file, maxFacadeLength), '画像を読み込んでいます。');
   }
 
   function syncPremiumStores(remoteStores) {
@@ -910,6 +1044,7 @@
   }
 
   async function saveStore(form) {
+    if (storeImageEdit?.busy) return;
     const values = new FormData(form);
     const name = String(values.get('name')).trim();
     if (!name) {
@@ -922,6 +1057,8 @@
     const store = {
       id: previous?.id, name,
       genre: String(values.get('genre')), desc: String(values.get('desc')).trim(),
+      facade: storeImageEdit.images.facade,
+      menuBackground: storeImageEdit.images.menu,
     };
     if (previous) {
       const next = stores().map((item) => item.id === store.id ? store : item);
@@ -931,24 +1068,47 @@
       }
       return;
     }
+    if (trial && route.id === 'new') {
+      if (!Object.hasOwn(genres, store.genre)) {
+        message('ジャンルを選んでください。');
+        return;
+      }
+      try {
+        nextStoreRequest ??= dinerModel.newId();
+        const created = { ...store, id: nextStoreRequest };
+        if (stores().some((item) => item.id === created.id)) return;
+        if (commit(trial.createStore(storage.data, created))) {
+          go('store/' + created.id);
+          message('試験用の店舗を追加しました。');
+        }
+      } catch (error) {
+        message(error.message);
+      }
+      return;
+    }
     if (route.id !== 'new' || !billingState?.premium || billingState.remaining < 1) return;
-    const submit = form.querySelector('[type="submit"]');
-    if (submit.disabled) return;
-    submit.disabled = true;
+    const edit = storeImageEdit;
+    edit.busy = true;
+    updateStoreImages(edit);
     nextStoreRequest ??= dinerModel.newId();
     try {
-      const result = await billingRequest('create-store', { ...store, requestId: nextStoreRequest });
-      if (billingState?.premium) billingState.remaining = result.remaining;
-      if (!syncPremiumStores([result.store])) {
-        message('店舗は追加済みです。プラン画面で契約状況を更新すると、店舗を再取得できます。');
-      } else if (form.isConnected) {
-        go('store/' + result.store.id);
-        message('店舗を追加しました。');
+      const result = await billingRequest('create-store', {
+        name: store.name, genre: store.genre, desc: store.desc, requestId: nextStoreRequest,
+      });
+      if (!syncPremiumStores([{ ...result.store, facade: store.facade, menuBackground: store.menuBackground }])) {
+        message('店舗は追加済みですが、このブラウザへの保存に失敗しました。もう一度保存できます。');
+      } else {
+        if (billingState?.premium) billingState.remaining = result.remaining;
+        if (form.isConnected) {
+          go('store/' + result.store.id);
+          message('店舗を追加しました。');
+        }
       }
     } catch (error) {
       message(error.message);
     } finally {
-      submit.disabled = false;
+      edit.busy = false;
+      updateStoreImages(edit);
     }
   }
 
@@ -1006,6 +1166,12 @@
     }),
     'copy-shopping': copyShopping,
     'remove-photo': removeRecipePhoto,
+    'generate-store-image': generateStoreImage,
+    'reset-store-image': (trigger) => {
+      const kind = trigger.closest('[data-image-editor]').dataset.imageEditor;
+      storeImageEdit.images[kind] = undefined;
+      updateStoreImages(storeImageEdit, kind, '既定画像を選択しました。');
+    },
     'add-ingredient': () => {
       const editor = document.getElementById('ingredient-editor');
       editor.insertAdjacentHTML('beforeend', ingredientEditor(blankIngredient()));
@@ -1059,6 +1225,7 @@
     if (input.id === 'sauce-choice') selectSauce(input.value);
     else if (input.id === 'backup-input') importBackup(input);
     else if (input.id === 'recipe-photo') selectRecipePhoto(input);
+    else if (input.hasAttribute('data-store-image-file')) selectStoreImage(input);
     else if (input.name === 'store' || input.name === 'category') {
       const form = input.form;
       const isSauce = form.elements.category.value === 'sauce';
@@ -1068,7 +1235,7 @@
         choice.querySelector('select').disabled = !enabled;
       }
     }
-    else if (input.id === 'store-genre') document.getElementById('store-preview').src = genres[input.value].image;
+    else if (input.id === 'store-genre') updateStoreImages(storeImageEdit);
     else if (input.id === 'recipe-filter') {
       recipeFilter = input.value;
       document.getElementById('recipe-results').innerHTML = recipeResults();

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { generateRestaurantImage, RestaurantImageError, restaurantImagePrompt } from '../server/restaurant-image.mjs';
+
 const accessCookie = '__Host-diner-access';
 const refreshCookie = '__Host-diner-refresh';
 const maxStores = 2;
@@ -205,6 +208,30 @@ async function createStore(conf, user, body) {
   return result;
 }
 
+async function restaurantImage(conf, user, { action, genre, mood }) {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey) throw new ReplyError(503, 'このサイトではAI画像生成がまだ有効になっていません。');
+  const kind = action === 'generate-menu-background' ? 'menu' : 'facade';
+  const prompt = restaurantImagePrompt({ kind, genre, mood });
+  if (!isPremium(await subscriptions(conf, await customerFor(conf, user)))) {
+    throw new ReplyError(403, 'AI画像生成にはPremiumが必要です。');
+  }
+  const globalLimit = Number(process.env.DINER_IMAGE_MONTHLY_LIMIT ?? 20);
+  if (!Number.isSafeInteger(globalLimit) || globalLimit < 1 || globalLimit > 1000) {
+    throw new ReplyError(503, 'AI画像生成の月間上限の設定をご確認ください。');
+  }
+  const reservation = await db(conf, 'rpc/diner_reserve_storefront_image', {
+    method: 'POST', body: { p_user: user.id, p_live: conf.live, p_global_limit: globalLimit },
+  });
+  if (reservation !== 'reserved') {
+    const message = reservation === 'account-limit' ? '今月のAI画像生成2回分を使い切りました。'
+      : '今月のサイト全体のAI画像生成枠に達しました。';
+    throw new ReplyError(429, message);
+  }
+  const safetyIdentifier = createHash('sha256').update(user.id).digest('hex');
+  return { photo: await generateRestaurantImage(apiKey, prompt, safetyIdentifier) };
+}
+
 export async function POST(request) {
   const headers = new Headers({ 'cache-control': 'no-store' });
   try {
@@ -249,6 +276,9 @@ export async function POST(request) {
       return json(headers, { signedIn: false });
     }
     if (body.action === 'checkout') return json(headers, await checkout(conf, user));
+    if (['generate-storefront', 'generate-menu-background'].includes(body.action)) {
+      return json(headers, await restaurantImage(conf, user, body));
+    }
     if (body.action === 'create-store') return json(headers, await createStore(conf, user, body));
     if (body.action === 'portal') {
       const customer = await customerFor(conf, user);
@@ -258,7 +288,9 @@ export async function POST(request) {
     }
     return json(headers, { error: '操作を確認できませんでした。' }, 400);
   } catch (error) {
-    if (error instanceof ReplyError) return json(headers, { error: error.message }, error.status);
+    if (error instanceof ReplyError || error instanceof RestaurantImageError) {
+      return json(headers, { error: error.message }, error.status);
+    }
     return json(headers, { error: '契約サービスに接続できませんでした。時間をおいてお試しください。' }, 502);
   }
 }

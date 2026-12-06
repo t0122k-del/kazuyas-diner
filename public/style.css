@@ -273,3 +273,19 @@ dialog .actions { justify-content: flex-end; }
 .plan-form { display: grid; gap: .7rem; }
 .plan-form > .button { justify-self: start; }
 .plan-email { overflow-wrap: anywhere; color: var(--muted); }
+
+.facade-editor {
+  display: grid;
+  min-width: 0;
+  gap: .8rem;
+}
+.facade-editor .facade-preview img {
+  aspect-ratio: 3 / 2;
+  height: auto;
+}
+.facade-help, .image-status {
+  font-size: .88rem;
+}
+.image-status:empty {
+  display: none;
+}

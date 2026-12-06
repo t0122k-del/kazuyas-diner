@@ -2,5 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "buildCommand": null,
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "fluid": true,
+  "functions": {
+    "api/billing.mjs": { "maxDuration": 120 }
+  }
 }
